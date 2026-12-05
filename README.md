@@ -99,6 +99,15 @@ See [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md) for step-by-step Windows inst
    npx.cmd prisma studio --schema=prisma/schema.prisma
    ```
 
+7. **Run in Background After Closing the IDE (Optional — PM2)**
+   ```powershell
+   npm.cmd run build
+   npm.cmd install -g pm2
+   pm2.cmd start ecosystem.config.cjs
+   pm2.cmd save
+   ```
+   Useful commands: `pm2.cmd status`, `pm2.cmd logs`, `pm2.cmd restart all`, `pm2.cmd stop all`.
+
 ---
 
 ## Building & Testing
