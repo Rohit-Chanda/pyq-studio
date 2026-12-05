@@ -1,0 +1,27 @@
+{
+  "name": "pyq-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PYQ Studio - AI-Assisted Previous Year Question Extractor & Question Bank Platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@pyq-studio/api run dev",
+    "dev:web": "npm --workspace=@pyq-studio/web run dev",
+    "build": "npm --workspace=@pyq-studio/shared run build && npm --workspace=@pyq-studio/api run build && npm --workspace=@pyq-studio/web run build",
+    "build:shared": "npm --workspace=@pyq-studio/shared run build",
+    "build:api": "npm --workspace=@pyq-studio/api run build",
+    "build:web": "npm --workspace=@pyq-studio/web run build",
+    "prisma:generate": "npx prisma generate --schema=prisma/schema.prisma",
+    "prisma:migrate": "npx prisma migrate dev --schema=prisma/schema.prisma",
+    "prisma:seed": "npm --workspace=@pyq-studio/api run seed",
+    "test:api": "npm --workspace=@pyq-studio/api run test",
+    "test:web": "npm --workspace=@pyq-studio/web run test"
+  },
+  "devDependencies": {
+    "prisma": "^6.6.0",
+    "typescript": "^5.8.3"
+  }
+}

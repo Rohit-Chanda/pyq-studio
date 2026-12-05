@@ -1,0 +1,179 @@
+:root {
+  --pyq-navy: #172554;
+  --pyq-navy-dark: #0f172a;
+  --pyq-blue: #2563eb;
+  --pyq-blue-hover: #1d4ed8;
+  --pyq-bg: #f8fafc;
+  --pyq-card: #ffffff;
+  --pyq-text: #1e293b;
+  --pyq-muted: #64748b;
+  --pyq-border: #e2e8f0;
+  --pyq-success: #16a34a;
+  --pyq-warning: #d97706;
+  --pyq-danger: #dc2626;
+  --pyq-sidebar-width: 256px;
+}
+
+body {
+  background-color: var(--pyq-bg);
+  color: var(--pyq-text);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.pyq-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.pyq-sidebar {
+  width: var(--pyq-sidebar-width);
+  background-color: var(--pyq-navy);
+  color: #e2e8f0;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pyq-brand {
+  padding: 1.25rem 1.25rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.pyq-brand-title {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.pyq-brand-subtitle {
+  font-size: 0.75rem;
+  color: #93c5fd;
+}
+
+.pyq-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 1rem;
+  margin: 0.15rem 0.75rem;
+  border-radius: 0.5rem;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-size: 0.9rem;
+  font-weight: 500;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pyq-nav-link:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.pyq-nav-link.active {
+  background-color: var(--pyq-blue);
+  color: #ffffff;
+}
+
+.pyq-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pyq-topbar {
+  background-color: var(--pyq-card);
+  border-bottom: 1px solid var(--pyq-border);
+  padding: 0.85rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pyq-content {
+  padding: 1.5rem;
+  flex: 1;
+}
+
+.pyq-card {
+  background-color: var(--pyq-card);
+  border: 1px solid var(--pyq-border);
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.pyq-stat-card {
+  background-color: var(--pyq-card);
+  border: 1px solid var(--pyq-border);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.pyq-stat-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--pyq-muted);
+}
+
+.pyq-stat-value {
+  font-size: 1.65rem;
+  font-weight: 700;
+  color: var(--pyq-text);
+  margin-top: 0.25rem;
+}
+
+.btn-primary {
+  background-color: var(--pyq-blue);
+  border-color: var(--pyq-blue);
+}
+
+.btn-primary:hover,
+.btn-primary:focus {
+  background-color: var(--pyq-blue-hover);
+  border-color: var(--pyq-blue-hover);
+}
+
+.text-muted-pyq {
+  color: var(--pyq-muted);
+}
+
+.pyq-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 0.75rem;
+  padding: 2rem;
+  text-align: center;
+  background-color: #f8fafc;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pyq-dropzone.drag-over {
+  border-color: var(--pyq-blue);
+  background-color: #eff6ff;
+}
+
+.devanagari-text {
+  font-family: 'Nirmala UI', 'Noto Sans Devanagari', 'Mangal', sans-serif;
+  line-height: 1.6;
+}
+
+@media (max-width: 991.98px) {
+  .pyq-sidebar {
+    position: fixed;
+    left: -260px;
+    top: 0;
+    bottom: 0;
+    z-index: 1040;
+    transition: left 0.2s ease;
+  }
+
+  .pyq-sidebar.open {
+    left: 0;
+  }
+}

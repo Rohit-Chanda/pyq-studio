@@ -1,0 +1,422 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  ADMIN
+  REGISTERED_USER
+}
+
+enum DocumentStatus {
+  UPLOADED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum JobType {
+  EXTRACT_PYQ
+  GENERATE_PAPER
+  GENERATE_ANSWER_KEY
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum QuestionType {
+  MCQ_SINGLE
+  MCQ_MULTI
+  NUMERICAL
+  SUBJECTIVE
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum BankVisibilityStatus {
+  PRIVATE
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum PublicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PracticeMode {
+  TEST
+  REVIEW
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+}
+
+enum ExportType {
+  QUESTION_PAPER
+  ANSWER_KEY
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        RoleName @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users User[]
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  roleId       String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  role                 Role              @relation(fields: [roleId], references: [id])
+  documents            Document[]
+  processingJobs       ProcessingJob[]
+  questionBanks        QuestionBank[]
+  questions            Question[]
+  verifiedAnswerKeys   AnswerKey[]       @relation("VerifiedByUser")
+  submittedPublications Publication[]    @relation("SubmittedByUser")
+  reviewedPublications Publication[]     @relation("ReviewedByUser")
+  practiceTests        PracticeTest[]
+  practiceAttempts     PracticeAttempt[]
+  exportedPdfs         ExportedPdf[]
+
+  @@index([email])
+  @@index([roleId])
+}
+
+model Subject {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  chapters      Chapter[]
+  questionBanks QuestionBank[]
+  questions     Question[]
+  practiceTests PracticeTest[]
+
+  @@index([slug])
+}
+
+model Chapter {
+  id         String   @id @default(uuid())
+  subjectId  String
+  name       String
+  slug       String
+  orderIndex Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  subject       Subject        @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questionBanks QuestionBank[]
+  questions     Question[]
+  practiceTests PracticeTest[]
+
+  @@unique([subjectId, slug])
+  @@index([subjectId])
+}
+
+model Document {
+  id               String         @id @default(uuid())
+  userId           String
+  originalFilename String
+  storedFilename   String
+  storageKey       String
+  mimeType         String         @default("application/pdf")
+  fileSizeBytes    Int
+  fileHashSha256   String
+  pageCount        Int            @default(0)
+  status           DocumentStatus @default(UPLOADED)
+  errorMessage     String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  processingJobs ProcessingJob[]
+  questions      Question[]
+
+  @@index([userId])
+  @@index([userId, fileHashSha256])
+  @@index([status])
+}
+
+model ProcessingJob {
+  id                String    @id @default(uuid())
+  documentId        String?
+  questionBankId    String?
+  userId            String
+  jobType           JobType   @default(EXTRACT_PYQ)
+  status            JobStatus @default(QUEUED)
+  progressPercent   Int       @default(0)
+  currentStep       String?
+  payloadJson       Json?
+  detectedPagesJson Json?
+  errorLog          String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  document     Document?     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  questionBank QuestionBank? @relation(fields: [questionBankId], references: [id], onDelete: SetNull)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([documentId])
+  @@index([userId])
+}
+
+model QuestionBank {
+  id          String               @id @default(uuid())
+  userId      String
+  subjectId   String?
+  chapterId   String?
+  title       String
+  description String?
+  isPublic    Boolean              @default(false)
+  status      BankVisibilityStatus @default(PRIVATE)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject        Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter        Chapter?           @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  items          QuestionBankItem[]
+  publications   Publication[]
+  practiceTests  PracticeTest[]
+  processingJobs ProcessingJob[]
+  exportedPdfs   ExportedPdf[]
+
+  @@index([userId])
+  @@index([subjectId, chapterId])
+  @@index([isPublic, status])
+}
+
+model Question {
+  id                   String             @id @default(uuid())
+  userId               String
+  documentId           String?
+  subjectId            String?
+  chapterId            String?
+  questionNumber       String?
+  questionType         QuestionType       @default(MCQ_SINGLE)
+  textEn               String?
+  textHi               String?
+  examName             String?
+  examDate             String?
+  examYear             Int?
+  examShift            String?
+  sourcePageNumber     Int?
+  sourcePageEnd        Int?
+  sourceImageKey       String?
+  diagramImageKey      String?
+  rawExtractedText     String?
+  extractionConfidence Float              @default(1.0)
+  needsReview          Boolean            @default(false)
+  extractionNotes      String?
+  verificationStatus   VerificationStatus @default(UNVERIFIED)
+  contentHash          String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document          Document?          @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  subject           Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter           Chapter?           @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  options           QuestionOption[]
+  answerKey         AnswerKey?
+  bankItems         QuestionBankItem[]
+  practiceResponses PracticeResponse[]
+
+  @@index([userId])
+  @@index([documentId])
+  @@index([subjectId, chapterId])
+  @@index([examName, examYear])
+  @@index([verificationStatus])
+  @@index([contentHash])
+}
+
+model QuestionOption {
+  id         String   @id @default(uuid())
+  questionId String
+  label      String
+  textEn     String?
+  textHi     String?
+  orderIndex Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, label])
+  @@index([questionId])
+}
+
+model AnswerKey {
+  id                  String    @id @default(uuid())
+  questionId          String    @unique
+  correctOptionLabels String?
+  correctAnswerTextEn String?
+  correctAnswerTextHi String?
+  explanationEn       String?
+  explanationHi       String?
+  isVerified          Boolean   @default(false)
+  verifiedById        String?
+  verifiedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  verifiedBy User?    @relation("VerifiedByUser", fields: [verifiedById], references: [id], onDelete: SetNull)
+}
+
+model QuestionBankItem {
+  id             String   @id @default(uuid())
+  questionBankId String
+  questionId     String
+  sectionTitle   String?
+  orderIndex     Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id], onDelete: Cascade)
+  question     Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionBankId, questionId])
+  @@index([questionBankId, orderIndex])
+}
+
+model Publication {
+  id              String            @id @default(uuid())
+  questionBankId  String
+  submittedById   String
+  reviewedById    String?
+  status          PublicationStatus @default(PENDING)
+  submissionNotes String?
+  reviewNotes     String?
+  submittedAt     DateTime          @default(now())
+  reviewedAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id], onDelete: Cascade)
+  submittedBy  User         @relation("SubmittedByUser", fields: [submittedById], references: [id], onDelete: Cascade)
+  reviewedBy   User?        @relation("ReviewedByUser", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([questionBankId])
+}
+
+model PracticeTest {
+  id              String   @id @default(uuid())
+  createdById     String
+  questionBankId  String?
+  subjectId       String?
+  chapterId       String?
+  title           String
+  description     String?
+  totalQuestions  Int      @default(0)
+  durationMinutes Int?
+  isPublic        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  createdBy    User              @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  questionBank QuestionBank?     @relation(fields: [questionBankId], references: [id], onDelete: SetNull)
+  subject      Subject?          @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter      Chapter?          @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  attempts     PracticeAttempt[]
+
+  @@index([createdById])
+  @@index([questionBankId])
+  @@index([isPublic])
+}
+
+model PracticeAttempt {
+  id               String        @id @default(uuid())
+  practiceTestId   String
+  userId           String?
+  visitorSessionId String?
+  mode             PracticeMode  @default(TEST)
+  status           AttemptStatus @default(IN_PROGRESS)
+  score            Int           @default(0)
+  maxScore         Int           @default(0)
+  correctCount     Int           @default(0)
+  incorrectCount   Int           @default(0)
+  unansweredCount  Int           @default(0)
+  questionOrder    Json?
+  startedAt        DateTime      @default(now())
+  submittedAt      DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  practiceTest PracticeTest       @relation(fields: [practiceTestId], references: [id], onDelete: Cascade)
+  user         User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  responses    PracticeResponse[]
+
+  @@index([practiceTestId])
+  @@index([userId])
+  @@index([visitorSessionId])
+}
+
+model PracticeResponse {
+  id                  String   @id @default(uuid())
+  attemptId           String
+  questionId          String
+  selectedOptionLabel String?
+  isCorrect           Boolean?
+  answeredAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  attempt  PracticeAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+model ExportedPdf {
+  id             String     @id @default(uuid())
+  userId         String
+  questionBankId String
+  exportType     ExportType
+  title          String
+  storageKey     String
+  fileSizeBytes  Int        @default(0)
+  isPublic       Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionBank QuestionBank @relation(fields: [questionBankId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([questionBankId])
+}
