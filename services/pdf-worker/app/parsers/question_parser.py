@@ -3,7 +3,11 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from app.detectors.pyq_detector import DetectedPyqSegment, is_pyq_heading
+from app.detectors.pyq_detector import (
+    DetectedPyqSegment,
+    is_practice_heading,
+    is_pyq_heading,
+)
 from app.extractors.pdf_extractor import strip_hindi_text
 
 DEVANAGARI_CHAR_RE = re.compile(r"[\u0900-\u097F]")
@@ -89,6 +93,8 @@ class ParsedQuestion:
     text_en: Optional[str]
     text_hi: Optional[str]
     question_type: str = "MCQ_SINGLE"
+    question_category: str = "PYQ"
+    source_section: Optional[str] = None
     options: List[ParsedOption] = field(default_factory=list)
     exam_name: Optional[str] = None
     exam_date: Optional[str] = None
@@ -397,12 +403,20 @@ def parse_segments_to_questions(
         if avg_conf < 0.78:
             needs_review = True
 
+        # Classify PYQ vs PRACTICE per question:
+        # PYQ if exam metadata was extracted OR segment was explicitly a PYQ heading
+        has_exam_meta = bool(exam_name or exam_year or exam_date or exam_shift)
+        seg_cat = current_q.get("section_category", "PYQ")
+        q_category = "PYQ" if (has_exam_meta or seg_cat == "PYQ") else "PRACTICE"
+
         questions.append(
             ParsedQuestion(
                 question_number=current_q["question_number"],
                 text_en=en_text,
                 text_hi=hi_text,
                 question_type=q_type,
+                question_category=q_category,
+                source_section=current_q.get("source_section"),
                 options=parsed_options,
                 exam_name=exam_name,
                 exam_date=exam_date,
@@ -427,7 +441,11 @@ def parse_segments_to_questions(
         if language_mode == "en":
             raw_lines = strip_hindi_text(seg.extracted_text).splitlines()
 
-        filtered_lines = [ln for ln in raw_lines if ln.strip() and not is_pyq_heading(ln)]
+        filtered_lines = [
+            ln
+            for ln in raw_lines
+            if ln.strip() and not is_pyq_heading(ln) and not is_practice_heading(ln)
+        ]
         repaired_lines = _repair_detached_option_labels(filtered_lines)
 
         expanded_lines: List[str] = []
@@ -497,6 +515,8 @@ def parse_segments_to_questions(
                     "confidences": [seg.confidence],
                     "exam_closed": False,
                     "has_sub_statements": False,
+                    "section_category": seg.section_category,
+                    "source_section": seg.source_section,
                 }
                 continue
 
@@ -536,6 +556,8 @@ def parse_segments_to_questions(
                     "end_page": seg.page_number,
                     "confidences": [seg.confidence],
                     "exam_closed": False,
+                    "section_category": seg.section_category,
+                    "source_section": seg.source_section,
                 }
 
     flush_current()

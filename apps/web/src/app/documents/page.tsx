@@ -2,16 +2,18 @@
 
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
   Eye,
   FileSearch,
   Play,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
 } from 'lucide-react';
 import Link from 'next/link';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '../../components/AppShell';
 import { StatusBadge } from '../../components/StatusBadge';
 import { apiFetch, getApiUrl, getStoredToken } from '../../services/api';
@@ -22,6 +24,17 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+function toLocalDateKey(value: string | Date): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+type DateFilterPreset = 'all' | 'today' | 'yesterday' | 'last7' | 'custom';
+type ReviewFilterPreset = 'all' | 'NOT_REVIEWED' | 'PARTIAL' | 'REVIEWED' | 'PENDING_ANY';
 
 export default function DocumentsPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -37,6 +50,12 @@ export default function DocumentsPage() {
   const [selectedChapterId, setSelectedChapterId] = useState('');
   const [forceOcr, setForceOcr] = useState(false);
   const [languageMode, setLanguageMode] = useState<'en' | 'en+hi'>('en');
+  const [extractionMode, setExtractionMode] = useState<'all_mcqs' | 'pyq_and_practice' | 'pyq_only'>('all_mcqs');
+  const [customHeadings, setCustomHeadings] = useState('');
+  const [dateFilter, setDateFilter] = useState<DateFilterPreset>('all');
+  const [customDate, setCustomDate] = useState(() => toLocalDateKey(new Date()));
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilterPreset>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -99,6 +118,8 @@ export default function DocumentsPage() {
     }
     formData.append('autoStart', String(autoStart));
     formData.append('languageMode', languageMode);
+    formData.append('extractionMode', extractionMode);
+    if (customHeadings.trim()) formData.append('customHeadings', customHeadings.trim());
     formData.append('forceOcr', String(forceOcr));
     if (selectedSubjectId) formData.append('subjectId', selectedSubjectId);
     if (selectedChapterId) formData.append('chapterId', selectedChapterId);
@@ -162,6 +183,8 @@ export default function DocumentsPage() {
           chapterId: selectedChapterId || null,
           forceOcr,
           languageMode,
+          extractionMode,
+          customHeadings,
         }),
       });
       setNotice('Extraction job queued. Ensure the Python PDF worker is running.');
@@ -186,6 +209,38 @@ export default function DocumentsPage() {
 
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId);
   const token = getStoredToken();
+
+  const todayKey = toLocalDateKey(new Date());
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterdayKey = toLocalDateKey(yesterdayDate);
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+  const sevenDaysAgoKey = toLocalDateKey(sevenDaysAgo);
+
+  const todayCount = useMemo(
+    () => documents.filter((d) => toLocalDateKey(d.createdAt) === todayKey).length,
+    [documents, todayKey],
+  );
+
+  const filteredDocuments = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return documents.filter((doc) => {
+      const docKey = toLocalDateKey(doc.createdAt);
+      if (dateFilter === 'today' && docKey !== todayKey) return false;
+      if (dateFilter === 'yesterday' && docKey !== yesterdayKey) return false;
+      if (dateFilter === 'last7' && docKey < sevenDaysAgoKey) return false;
+      if (dateFilter === 'custom' && customDate && docKey !== customDate) return false;
+      const revStatus = doc.reviewSummary?.status ?? ((doc._count?.questions ?? 0) === 0 ? 'NO_QUESTIONS' : 'NOT_REVIEWED');
+      if (reviewFilter === 'PENDING_ANY') {
+        if (revStatus !== 'NOT_REVIEWED' && revStatus !== 'PARTIAL') return false;
+      } else if (reviewFilter !== 'all' && revStatus !== reviewFilter) {
+        return false;
+      }
+      if (query && !doc.originalFilename.toLowerCase().includes(query)) return false;
+      return true;
+    });
+  }, [documents, dateFilter, customDate, reviewFilter, searchQuery, todayKey, yesterdayKey, sevenDaysAgoKey]);
 
   return (
     <AppShell title="PDF Upload Manager">
@@ -249,7 +304,31 @@ export default function DocumentsPage() {
               <option value="en+hi">English + Hindi</option>
             </select>
           </div>
-          <div className="col-md-2">
+          <div className="col-md-3">
+            <label className="form-label small fw-semibold">Extraction Mode</label>
+            <select
+              className="form-select form-select-sm"
+              value={extractionMode}
+              onChange={(e) =>
+                setExtractionMode(e.target.value as 'all_mcqs' | 'pyq_and_practice' | 'pyq_only')
+              }
+            >
+              <option value="all_mcqs">All MCQs (PYQ + Practice + Chapter)</option>
+              <option value="pyq_and_practice">PYQ + Practice Headings</option>
+              <option value="pyq_only">PYQ Headings Only</option>
+            </select>
+          </div>
+          <div className="col-md-4">
+            <label className="form-label small fw-semibold">Custom Section Headings (Optional)</label>
+            <input
+              type="text"
+              className="form-control form-control-sm"
+              placeholder="e.g. DPP, Brain Teasers, Exercise"
+              value={customHeadings}
+              onChange={(e) => setCustomHeadings(e.target.value)}
+            />
+          </div>
+          <div className="col-md-3 d-flex align-items-center gap-3">
             <div className="form-check">
               <input
                 id="autoStartCheck"
@@ -259,11 +338,9 @@ export default function DocumentsPage() {
                 onChange={(e) => setAutoStart(e.target.checked)}
               />
               <label htmlFor="autoStartCheck" className="form-check-label small">
-                Auto-queue extraction
+                Auto-queue
               </label>
             </div>
-          </div>
-          <div className="col-md-2">
             <div className="form-check">
               <input
                 id="forceOcrCheck"
@@ -325,16 +402,99 @@ export default function DocumentsPage() {
       </div>
 
       <div className="pyq-card p-3">
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h2 className="h6 fw-bold mb-0">Uploaded Documents ({documents.length})</h2>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
-            onClick={loadData}
-          >
-            <RefreshCw size={14} />
-            <span>Refresh</span>
-          </button>
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <h2 className="h6 fw-bold mb-0">
+            Uploaded Documents ({filteredDocuments.length}
+            {filteredDocuments.length !== documents.length ? ` of ${documents.length}` : ''})
+          </h2>
+
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <div className="btn-group btn-group-sm" role="group" aria-label="Filter documents by upload date">
+              <button
+                type="button"
+                className={`btn ${dateFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setDateFilter('all')}
+              >
+                All ({documents.length})
+              </button>
+              <button
+                type="button"
+                className={`btn ${dateFilter === 'today' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setDateFilter('today')}
+              >
+                Today ({todayCount})
+              </button>
+              <button
+                type="button"
+                className={`btn ${dateFilter === 'yesterday' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setDateFilter('yesterday')}
+              >
+                Yesterday
+              </button>
+              <button
+                type="button"
+                className={`btn ${dateFilter === 'last7' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setDateFilter('last7')}
+              >
+                Last 7 Days
+              </button>
+              <button
+                type="button"
+                className={`btn d-inline-flex align-items-center gap-1 ${dateFilter === 'custom' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setDateFilter('custom')}
+              >
+                <Calendar size={13} />
+                <span>Pick Date</span>
+              </button>
+            </div>
+
+            {dateFilter === 'custom' && (
+              <input
+                type="date"
+                className="form-control form-control-sm"
+                style={{ width: '150px' }}
+                value={customDate}
+                onChange={(e) => setCustomDate(e.target.value)}
+                aria-label="Filter by upload date"
+              />
+            )}
+
+            <select
+              className="form-select form-select-sm"
+              style={{ width: '165px' }}
+              value={reviewFilter}
+              onChange={(e) => setReviewFilter(e.target.value as ReviewFilterPreset)}
+              aria-label="Filter by review status"
+            >
+              <option value="all">All Review Status</option>
+              <option value="PENDING_ANY">Needs Review</option>
+              <option value="NOT_REVIEWED">Not Reviewed</option>
+              <option value="PARTIAL">In Review (Partial)</option>
+              <option value="REVIEWED">Reviewed (All Verified)</option>
+            </select>
+
+            <div className="input-group input-group-sm" style={{ width: '180px' }}>
+              <span className="input-group-text bg-white">
+                <Search size={13} className="text-muted" />
+              </span>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Search file..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+              onClick={loadData}
+            >
+              <RefreshCw size={14} />
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -344,6 +504,21 @@ export default function DocumentsPage() {
         ) : documents.length === 0 ? (
           <div className="text-center text-muted-pyq small py-4">
             No PDFs uploaded yet. Upload a PDF above to begin.
+          </div>
+        ) : filteredDocuments.length === 0 ? (
+          <div className="text-center text-muted-pyq small py-4">
+            <div className="mb-2">No uploaded PDFs match the selected date or search filter.</div>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-primary"
+              onClick={() => {
+                setDateFilter('all');
+                setReviewFilter('all');
+                setSearchQuery('');
+              }}
+            >
+              Show All Documents
+            </button>
           </div>
         ) : (
           <div className="table-responsive">
@@ -355,19 +530,33 @@ export default function DocumentsPage() {
                   <th>Size</th>
                   <th>Pages</th>
                   <th>Questions</th>
-                  <th>Status</th>
+                  <th>Extraction</th>
+                  <th>Review Status</th>
                   <th className="text-end">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {documents.map((doc) => {
+                {filteredDocuments.map((doc) => {
                   const latestJob = doc.processingJobs?.[0];
                   const isBusy = doc.status === 'QUEUED' || doc.status === 'PROCESSING';
+                  const isToday = toLocalDateKey(doc.createdAt) === todayKey;
+                  const createdDate = new Date(doc.createdAt);
+                  const rev = doc.reviewSummary;
+                  const totalQ = rev?.total ?? (doc._count?.questions ?? 0);
+                  const verifiedQ = rev?.verified ?? 0;
+                  const revStatus = rev?.status ?? (totalQ === 0 ? 'NO_QUESTIONS' : 'NOT_REVIEWED');
                   return (
                     <tr key={doc.id}>
                       <td>
-                        <div className="fw-medium text-truncate" style={{ maxWidth: '240px' }}>
-                          {doc.originalFilename}
+                        <div className="d-flex align-items-center gap-2">
+                          <span className="fw-medium text-truncate" style={{ maxWidth: '240px' }}>
+                            {doc.originalFilename}
+                          </span>
+                          {isToday && (
+                            <span className="badge bg-primary-subtle text-primary border border-primary-subtle">
+                              Today
+                            </span>
+                          )}
                         </div>
                         {latestJob && (
                           <div className="small text-muted-pyq" style={{ fontSize: '0.75rem' }}>
@@ -381,13 +570,48 @@ export default function DocumentsPage() {
                         )}
                       </td>
                       <td className="small text-muted-pyq">
-                        {new Date(doc.createdAt).toLocaleDateString()}
+                        <div>{createdDate.toLocaleDateString()}</div>
+                        <div style={{ fontSize: '0.72rem' }}>
+                          {createdDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </div>
                       </td>
                       <td className="small">{formatBytes(doc.fileSizeBytes)}</td>
                       <td className="small">{doc.pageCount || '—'}</td>
-                      <td className="small fw-semibold">{doc._count?.questions ?? 0}</td>
+                      <td className="small fw-semibold">{totalQ}</td>
                       <td>
                         <StatusBadge status={doc.status} />
+                      </td>
+                      <td>
+                        {revStatus === 'REVIEWED' ? (
+                          <div>
+                            <span className="badge bg-success-subtle text-success border border-success-subtle">
+                              Reviewed
+                            </span>
+                            <div className="text-muted" style={{ fontSize: '0.72rem' }}>
+                              {verifiedQ}/{totalQ} verified
+                            </div>
+                          </div>
+                        ) : revStatus === 'PARTIAL' ? (
+                          <div>
+                            <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                              In Review
+                            </span>
+                            <div className="text-muted" style={{ fontSize: '0.72rem' }}>
+                              {verifiedQ}/{totalQ} verified
+                            </div>
+                          </div>
+                        ) : revStatus === 'NOT_REVIEWED' ? (
+                          <div>
+                            <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                              Not Reviewed
+                            </span>
+                            <div className="text-muted" style={{ fontSize: '0.72rem' }}>
+                              0/{totalQ} verified
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-muted small">—</span>
+                        )}
                       </td>
                       <td className="text-end">
                         <div className="d-inline-flex gap-1">
@@ -404,11 +628,15 @@ export default function DocumentsPage() {
 
                           <Link
                             href={`/extract?documentId=${doc.id}`}
-                            className="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-1"
+                            className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+                              revStatus === 'REVIEWED'
+                                ? 'btn-outline-secondary'
+                                : 'btn-outline-success'
+                            }`}
                             title="Review extracted questions"
                           >
                             <FileSearch size={13} />
-                            <span>Review</span>
+                            <span>{revStatus === 'REVIEWED' ? 'Reviewed' : 'Review'}</span>
                           </Link>
 
                           {token && (

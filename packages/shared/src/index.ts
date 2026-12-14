@@ -13,6 +13,10 @@ export type JobStatus = 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 
 export type QuestionType = 'MCQ_SINGLE' | 'MCQ_MULTI' | 'NUMERICAL' | 'SUBJECTIVE';
 
+export type QuestionCategory = 'PYQ' | 'PRACTICE';
+
+export type ExtractionMode = 'pyq_only' | 'pyq_and_practice' | 'all_mcqs';
+
 export type VerificationStatus = 'UNVERIFIED' | 'VERIFIED' | 'REJECTED';
 
 export type BankVisibilityStatus =
@@ -66,6 +70,8 @@ export interface QuestionDTO {
   chapterId?: string | null;
   questionNumber?: string | null;
   questionType: QuestionType;
+  questionCategory?: QuestionCategory;
+  sourceSection?: string | null;
   textEn?: string | null;
   textHi?: string | null;
   examName?: string | null;

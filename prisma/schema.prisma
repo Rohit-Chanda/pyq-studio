@@ -40,6 +40,11 @@ enum QuestionType {
   SUBJECTIVE
 }
 
+enum QuestionCategory {
+  PYQ
+  PRACTICE
+}
+
 enum VerificationStatus {
   UNVERIFIED
   VERIFIED
@@ -228,6 +233,8 @@ model Question {
   chapterId            String?
   questionNumber       String?
   questionType         QuestionType       @default(MCQ_SINGLE)
+  questionCategory     QuestionCategory   @default(PYQ)
+  sourceSection        String?
   textEn               String?
   textHi               String?
   examName             String?
@@ -261,6 +268,7 @@ model Question {
   @@index([subjectId, chapterId])
   @@index([examName, examYear])
   @@index([verificationStatus])
+  @@index([questionCategory])
   @@index([contentHash])
 }
 

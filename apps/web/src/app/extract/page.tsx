@@ -36,6 +36,7 @@ function ExtractEditorContent() {
   const [filterDocId, setFilterDocId] = useState(initialDocId);
   const [filterSubjectId, setFilterSubjectId] = useState('');
   const [filterVerification, setFilterVerification] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
   const [filterNeedsReview, setFilterNeedsReview] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -52,6 +53,8 @@ function ExtractEditorContent() {
   const [draft, setDraft] = useState<{
     questionNumber: string;
     questionType: 'MCQ_SINGLE' | 'MCQ_MULTI' | 'NUMERICAL' | 'SUBJECTIVE';
+    questionCategory: 'PYQ' | 'PRACTICE';
+    sourceSection: string;
     textEn: string;
     textHi: string;
     examName: string;
@@ -96,6 +99,7 @@ function ExtractEditorContent() {
       if (filterDocId) params.set('documentId', filterDocId);
       if (filterSubjectId) params.set('subjectId', filterSubjectId);
       if (filterVerification) params.set('verificationStatus', filterVerification);
+      if (filterCategory) params.set('questionCategory', filterCategory);
       if (filterNeedsReview) params.set('needsReview', 'true');
       if (searchQuery.trim()) params.set('search', searchQuery.trim());
 
@@ -110,7 +114,7 @@ function ExtractEditorContent() {
     } finally {
       setLoading(false);
     }
-  }, [filterDocId, filterSubjectId, filterVerification, filterNeedsReview, searchQuery]);
+  }, [filterDocId, filterSubjectId, filterVerification, filterCategory, filterNeedsReview, searchQuery]);
 
   useEffect(() => {
     loadMetadata();
@@ -132,6 +136,8 @@ function ExtractEditorContent() {
     setDraft({
       questionNumber: currentQuestion.questionNumber || '',
       questionType: currentQuestion.questionType,
+      questionCategory: currentQuestion.questionCategory || 'PYQ',
+      sourceSection: currentQuestion.sourceSection || '',
       textEn: currentQuestion.textEn || '',
       textHi: currentQuestion.textHi || '',
       examName: currentQuestion.examName || '',
@@ -163,6 +169,8 @@ function ExtractEditorContent() {
       const payload = {
         questionNumber: draft.questionNumber || null,
         questionType: draft.questionType,
+        questionCategory: draft.questionCategory,
+        sourceSection: draft.sourceSection || null,
         textEn: draft.textEn || null,
         textHi: draft.textHi || null,
         examName: draft.examName || null,
@@ -332,6 +340,18 @@ function ExtractEditorContent() {
             </select>
           </div>
           <div className="col-md-2">
+            <label className="form-label small fw-semibold mb-1">Category</label>
+            <select
+              className="form-select form-select-sm"
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+            >
+              <option value="">All (PYQ + Practice)</option>
+              <option value="PYQ">PYQ Only</option>
+              <option value="PRACTICE">Practice Only</option>
+            </select>
+          </div>
+          <div className="col-md-2">
             <label className="form-label small fw-semibold mb-1">Verification</label>
             <select
               className="form-select form-select-sm"
@@ -344,17 +364,17 @@ function ExtractEditorContent() {
               <option value="REJECTED">Rejected</option>
             </select>
           </div>
-          <div className="col-md-3">
+          <div className="col-md-2">
             <label className="form-label small fw-semibold mb-1">Search Text / Exam</label>
             <input
               type="text"
               className="form-control form-control-sm"
-              placeholder="Search question or NEET/UPSC..."
+              placeholder="Search question or exam..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
-          <div className="col-md-2">
+          <div className="col-md-1">
             <div className="form-check">
               <input
                 id="needsReviewFilter"
@@ -364,7 +384,7 @@ function ExtractEditorContent() {
                 onChange={(e) => setFilterNeedsReview(e.target.checked)}
               />
               <label htmlFor="needsReviewFilter" className="form-check-label small">
-                Needs Review Only
+                Review
               </label>
             </div>
           </div>
@@ -540,9 +560,23 @@ function ExtractEditorContent() {
             <div className="col-lg-7">
               <div className="pyq-card p-3">
                 <div className="d-flex justify-content-between align-items-center mb-3">
-                  <div className="d-flex align-items-center gap-2">
+                  <div className="d-flex align-items-center gap-2 flex-wrap">
                     <h2 className="h6 fw-bold mb-0">Question Editor</h2>
                     <StatusBadge status={currentQuestion.verificationStatus} />
+                    <span
+                      className={`badge ${
+                        currentQuestion.questionCategory === 'PRACTICE'
+                          ? 'bg-info text-dark'
+                          : 'bg-primary'
+                      }`}
+                    >
+                      {currentQuestion.questionCategory === 'PRACTICE' ? 'Practice' : 'PYQ'}
+                    </span>
+                    {currentQuestion.sourceSection && (
+                      <span className="badge bg-light text-dark border">
+                        {currentQuestion.sourceSection}
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -555,8 +589,8 @@ function ExtractEditorContent() {
                 </div>
 
                 <div className="row g-2 mb-3">
-                  <div className="col-md-3">
-                    <label className="form-label small fw-semibold">Q. Number</label>
+                  <div className="col-md-2">
+                    <label className="form-label small fw-semibold">Q. No.</label>
                     <input
                       type="text"
                       className="form-control form-control-sm"
@@ -564,7 +598,23 @@ function ExtractEditorContent() {
                       onChange={(e) => setDraft({ ...draft, questionNumber: e.target.value })}
                     />
                   </div>
-                  <div className="col-md-3">
+                  <div className="col-md-2">
+                    <label className="form-label small fw-semibold">Category</label>
+                    <select
+                      className="form-select form-select-sm"
+                      value={draft.questionCategory}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          questionCategory: e.target.value as 'PYQ' | 'PRACTICE',
+                        })
+                      }
+                    >
+                      <option value="PYQ">PYQ</option>
+                      <option value="PRACTICE">Practice</option>
+                    </select>
+                  </div>
+                  <div className="col-md-2">
                     <label className="form-label small fw-semibold">Type</label>
                     <select
                       className="form-select form-select-sm"

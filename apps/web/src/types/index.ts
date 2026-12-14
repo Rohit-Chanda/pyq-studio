@@ -82,6 +82,13 @@ export interface DocumentItem {
   user?: { id: string; name: string; email: string };
   processingJobs?: ProcessingJobItem[];
   _count?: { questions: number };
+  reviewSummary?: {
+    total: number;
+    verified: number;
+    unverified: number;
+    rejected: number;
+    status: 'NO_QUESTIONS' | 'NOT_REVIEWED' | 'PARTIAL' | 'REVIEWED';
+  };
 }
 
 export interface QuestionWithRelations extends QuestionDTO {

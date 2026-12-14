@@ -3,6 +3,8 @@ import { z } from 'zod';
 export const updateQuestionSchema = z.object({
   questionNumber: z.string().trim().max(20).nullable().optional(),
   questionType: z.enum(['MCQ_SINGLE', 'MCQ_MULTI', 'NUMERICAL', 'SUBJECTIVE']).optional(),
+  questionCategory: z.enum(['PYQ', 'PRACTICE']).optional(),
+  sourceSection: z.string().trim().max(120).nullable().optional(),
   textEn: z.string().trim().nullable().optional(),
   textHi: z.string().trim().nullable().optional(),
   examName: z.string().trim().max(120).nullable().optional(),

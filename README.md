@@ -99,14 +99,16 @@ See [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md) for step-by-step Windows inst
    npx.cmd prisma studio --schema=prisma/schema.prisma
    ```
 
-7. **Run in Background After Closing the IDE (Optional — PM2)**
+7. **Run Silently in Background After Closing the IDE (Windows — No Console Popups)**
    ```powershell
    npm.cmd run build
-   npm.cmd install -g pm2
-   pm2.cmd start ecosystem.config.cjs
-   pm2.cmd save
+   npm.cmd run bg:start
    ```
-   Useful commands: `pm2.cmd status`, `pm2.cmd logs`, `pm2.cmd restart all`, `pm2.cmd stop all`.
+   To stop all background services later:
+   ```powershell
+   npm.cmd run bg:stop
+   ```
+   Logs are written to `logs/`. (Avoid PM2 `fork` mode on Windows if you do not want console windows popping up on restart.)
 
 ---
 

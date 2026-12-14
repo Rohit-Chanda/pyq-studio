@@ -97,3 +97,50 @@ def test_ocr_tolerant_heading_matching():
     segments = detect_pyq_sections(pages)
     assert len(segments) == 1
     assert segments[0].page_number == 1
+
+
+def test_all_mcqs_and_practice_classification():
+    pages = [
+        PageTextInput(
+            page_number=1,
+            text="Theory Notes\nMenstruation is part of the reproductive cycle in primates.",
+        ),
+        PageTextInput(
+            page_number=2,
+            text=(
+                "Practice Questions\n"
+                "A car slows down from 30 m/s to 10 m/s in 5 seconds. Find acceleration?\n"
+                "A. -4 m/s2\nB. 4 m/s2\nC. -2 m/s2\nD. 2 m/s2"
+            ),
+        ),
+        PageTextInput(
+            page_number=3,
+            text=(
+                "Chemical Reaction\n"
+                "The reactions in which exchange of ions take place are called?\n"
+                "RRB Group-D - 05/09/2022 (Shift-I)\n"
+                "A. Exchange Reactions\nB. Displacement\nC. Precipitation\nD. Double displacement"
+            ),
+        ),
+        PageTextInput(
+            page_number=4,
+            text=(
+                "Life Cycle of Frog\n"
+                "1. Egg: Female frog lays eggs in water.\n"
+                "2. Tadpole: Tadpoles hatch from eggs.\n"
+                "3. Adult Frog: Tail disappears."
+            ),
+        ),
+    ]
+
+    # Strict PYQ-only skips Practice and chapter-named slides
+    pyq_only = detect_pyq_sections(pages, extraction_mode="pyq_only")
+    assert pyq_only == []
+
+    # Smart All-MCQs detects Practice (p.2 -> PRACTICE) and Chemical Reaction (p.3 -> PYQ because of RRB tag)
+    # while skipping theory (p.1) and numbered table (p.4)
+    all_mcqs = detect_pyq_sections(pages, extraction_mode="all_mcqs")
+    assert [(s.page_number, s.section_category, s.source_section) for s in all_mcqs] == [
+        (2, "PRACTICE", "Practice Questions"),
+        (3, "PYQ", "Chemical Reaction"),
+    ]

@@ -34,6 +34,20 @@ export async function startExtractionJob(req: Request, res: Response, next: Next
     const chapterId = typeof req.body?.chapterId === 'string' ? req.body.chapterId : null;
     const forceOcr = Boolean(req.body?.forceOcr);
     const languageMode = req.body?.languageMode === 'en+hi' ? 'en+hi' : 'en';
+    const extractionMode = ['pyq_only', 'pyq_and_practice', 'all_mcqs'].includes(
+      req.body?.extractionMode,
+    )
+      ? req.body.extractionMode
+      : 'all_mcqs';
+    const customHeadings =
+      typeof req.body?.customHeadings === 'string'
+        ? req.body.customHeadings
+            .split(',')
+            .map((h: string) => h.trim())
+            .filter(Boolean)
+        : Array.isArray(req.body?.customHeadings)
+          ? req.body.customHeadings
+          : [];
 
     const [job] = await prisma.$transaction([
       prisma.processingJob.create({
@@ -49,6 +63,8 @@ export async function startExtractionJob(req: Request, res: Response, next: Next
             chapterId,
             forceOcr,
             languageMode,
+            extractionMode,
+            customHeadings,
           },
         },
       }),

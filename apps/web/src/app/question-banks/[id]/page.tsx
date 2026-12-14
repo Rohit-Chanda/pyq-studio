@@ -381,6 +381,9 @@ export default function QuestionBankDetailPage() {
                             {q.examName ? ` [${q.examName}]` : ''}
                           </div>
                           <div className="d-flex align-items-center gap-2">
+                            {q.questionCategory === 'PRACTICE' && (
+                              <span className="badge bg-info text-dark fw-medium">Practice</span>
+                            )}
                             <StatusBadge status={q.verificationStatus} />
                             {canEdit && !isEditing && (
                               <button

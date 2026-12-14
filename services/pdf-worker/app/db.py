@@ -230,7 +230,8 @@ def save_extracted_questions(
                     """
                     INSERT INTO "Question" (
                         id, "userId", "documentId", "subjectId", "chapterId",
-                        "questionNumber", "questionType", "textEn", "textHi",
+                        "questionNumber", "questionType", "questionCategory", "sourceSection",
+                        "textEn", "textHi",
                         "examName", "examDate", "examYear", "examShift",
                         "sourcePageNumber", "sourcePageEnd", "sourceImageKey", "diagramImageKey",
                         "rawExtractedText", "extractionConfidence", "needsReview",
@@ -238,7 +239,8 @@ def save_extracted_questions(
                         "createdAt", "updatedAt"
                     ) VALUES (
                         %s, %s, %s, %s, %s,
-                        %s, %s::"QuestionType", %s, %s,
+                        %s, %s::"QuestionType", %s::"QuestionCategory", %s,
+                        %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s,
@@ -254,6 +256,8 @@ def save_extracted_questions(
                         chapter_id,
                         q.get("question_number"),
                         q.get("question_type", "MCQ_SINGLE"),
+                        q.get("question_category", "PYQ"),
+                        q.get("source_section"),
                         q.get("text_en"),
                         q.get("text_hi"),
                         q.get("exam_name"),

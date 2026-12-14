@@ -18,7 +18,9 @@
     "prisma:migrate": "npx prisma migrate dev --schema=prisma/schema.prisma",
     "prisma:seed": "npm --workspace=@pyq-studio/api run seed",
     "test:api": "npm --workspace=@pyq-studio/api run test",
-    "test:web": "npm --workspace=@pyq-studio/web run test"
+    "test:web": "npm --workspace=@pyq-studio/web run test",
+    "bg:start": "node scripts/bg.js start",
+    "bg:stop": "node scripts/bg.js stop"
   },
   "devDependencies": {
     "prisma": "^6.6.0",

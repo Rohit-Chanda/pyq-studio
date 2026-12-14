@@ -38,7 +38,7 @@ module.exports = {
     {
       name: 'pyq-worker',
       cwd: path.join(__dirname, 'services', 'pdf-worker'),
-      script: path.join(__dirname, 'services', 'pdf-worker', '.venv', 'Scripts', 'python.exe'),
+      script: path.join(__dirname, 'services', 'pdf-worker', '.venv', 'Scripts', 'pythonw.exe'),
       args: 'main.py',
       interpreter: 'none',
       instances: 1,

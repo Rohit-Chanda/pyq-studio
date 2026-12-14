@@ -480,10 +480,15 @@ def generate_answer_key_pdf(
     bank_meta: Dict[str, Any],
     questions: List[Dict[str, Any]],
     include_unverified: bool = True,
+    include_details: bool = False,
 ) -> Path:
     """
-    Generate a separate Answer Key PDF using Comfortaa font.
+    Generate a compact A4 Answer Key PDF using Comfortaa font:
+    - Uses a 4-group (8-column) Q.No / Answer grid so 100+ answers fit on 1 page.
+    - Prints explanations only for questions that have explanations (or when include_details=True).
     """
+    import math
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     regular_font, bold_font, hindi_font = register_multilingual_fonts()
     styles = _build_styles(regular_font, bold_font, hindi_font)
@@ -492,12 +497,24 @@ def generate_answer_key_pdf(
     doc = SimpleDocTemplate(
         str(output_path),
         pagesize=A4,
-        leftMargin=16 * mm,
-        rightMargin=16 * mm,
-        topMargin=16 * mm,
-        bottomMargin=18 * mm,
+        leftMargin=14 * mm,
+        rightMargin=14 * mm,
+        topMargin=14 * mm,
+        bottomMargin=16 * mm,
         title=title,
     )
+
+    filtered_entries = []
+    has_unverified = False
+    for idx, q in enumerate(questions, start=1):
+        ak = q.get("answer_key") or {}
+        is_verified = bool(ak.get("is_verified")) and q.get("verification_status") == "VERIFIED"
+        if not include_unverified and not is_verified:
+            continue
+        if not is_verified:
+            has_unverified = True
+        correct_label = (ak.get("correct_option_labels") or "").strip() or "—"
+        filtered_entries.append((idx, q, ak, is_verified, correct_label))
 
     story: List[Any] = []
     story.append(Paragraph(escape(title), styles["title"]))
@@ -505,29 +522,42 @@ def generate_answer_key_pdf(
         Paragraph(
             escape(
                 f"Generated: {datetime.now().strftime('%d %b %Y')}  |  "
-                f"Mode: {'All Questions (Unverified Marked)' if include_unverified else 'Verified Answers Only'}"
+                f"Answers: {len(filtered_entries)}  |  "
+                f"{'All Questions' if include_unverified else 'Verified Only'}"
             ),
             styles["subtitle"],
         )
     )
-    story.append(HRFlowable(width="100%", thickness=1, color=NAVY, spaceAfter=10))
+    story.append(HRFlowable(width="100%", thickness=1, color=NAVY, spaceAfter=8))
 
-    table_rows = [["Q. No.", "Correct Option", "Verification Status"]]
-    filtered_entries = []
+    if filtered_entries:
+        num_groups = 4 if len(filtered_entries) >= 8 else max(1, min(4, len(filtered_entries)))
+        num_rows = math.ceil(len(filtered_entries) / num_groups)
 
-    for idx, q in enumerate(questions, start=1):
-        ak = q.get("answer_key") or {}
-        is_verified = bool(ak.get("is_verified")) and q.get("verification_status") == "VERIFIED"
-        if not include_unverified and not is_verified:
-            continue
+        header_row: List[str] = []
+        for _ in range(num_groups):
+            header_row.extend(["Q. No.", "Ans"])
 
-        correct_label = (ak.get("correct_option_labels") or "").strip() or "Not Set"
-        status_label = "Verified" if is_verified else "Unverified"
-        table_rows.append([f"Q{idx}", correct_label, status_label])
-        filtered_entries.append((idx, q, ak, is_verified, correct_label))
+        table_rows: List[List[str]] = [header_row]
+        for r in range(num_rows):
+            row: List[str] = []
+            for g in range(num_groups):
+                entry_idx = g * num_rows + r
+                if entry_idx < len(filtered_entries):
+                    q_idx, _q, _ak, is_verified, correct_label = filtered_entries[entry_idx]
+                    ans_display = correct_label if is_verified or correct_label == "—" else f"{correct_label}*"
+                    row.extend([f"Q{q_idx}", ans_display])
+                else:
+                    row.extend(["", ""])
+            table_rows.append(row)
 
-    if len(table_rows) > 1:
-        tbl = Table(table_rows, colWidths=[30 * mm, 68 * mm, 68 * mm], repeatRows=1)
+        usable_w = 182 * mm
+        pair_w = usable_w / num_groups
+        col_widths = []
+        for _ in range(num_groups):
+            col_widths.extend([pair_w * 0.48, pair_w * 0.52])
+
+        tbl = Table(table_rows, colWidths=col_widths, repeatRows=1)
         tbl.setStyle(
             TableStyle(
                 [
@@ -535,66 +565,68 @@ def generate_answer_key_pdf(
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                     ("FONTNAME", (0, 0), (-1, 0), bold_font),
                     ("FONTNAME", (0, 1), (-1, -1), regular_font),
-                    ("FONTSIZE", (0, 0), (-1, -1), 9),
-                    ("GRID", (0, 0), (-1, -1), 0.5, BORDER_GRAY),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                    ("LEADING", (0, 0), (-1, -1), 10.5),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("GRID", (0, 0), (-1, -1), 0.4, BORDER_GRAY),
                     ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, BG_SUBTLE]),
-                    ("PADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
                 ]
             )
         )
+        # Bold the Q. No. columns for quick scanning
+        for g in range(num_groups):
+            tbl.setStyle(TableStyle([("FONTNAME", (g * 2, 1), (g * 2, -1), bold_font)]))
+
         story.append(tbl)
-        story.append(Spacer(1, 12))
+        if has_unverified and include_unverified:
+            story.append(Spacer(1, 5))
+            story.append(
+                Paragraph(
+                    "* Marked answers are unverified (review recommended).",
+                    styles["subtitle"],
+                )
+            )
     else:
         story.append(
             Paragraph("No verified answers are available for export.", styles["subtitle"])
         )
 
-    story.append(Paragraph("Detailed Answers & Explanations", styles["section"]))
-    for idx, q, ak, is_verified, correct_label in filtered_entries:
-        badge = "[VERIFIED]" if is_verified else "[UNVERIFIED — REVIEW REQUIRED]"
-        ans_text_parts = [
-            p
-            for p in (
-                (ak.get("correct_answer_text_en") or "").strip(),
-                (ak.get("correct_answer_text_hi") or "").strip(),
-            )
-            if p
-        ]
-        if not ans_text_parts and correct_label != "Not Set":
-            for opt in q.get("options") or []:
-                if str(opt.get("label") or "").upper() in [
-                    c.strip().upper() for c in correct_label.split(",")
-                ]:
-                    opt_txt = " / ".join(
-                        [
-                            p
-                            for p in (
-                                (opt.get("text_en") or "").strip(),
-                                (opt.get("text_hi") or "").strip(),
-                            )
-                            if p
-                        ]
-                    )
-                    if opt_txt:
-                        ans_text_parts.append(opt_txt)
+    # Only include Explanations section if actual explanations exist (or include_details=True)
+    entries_with_explanations = [
+        entry
+        for entry in filtered_entries
+        if include_details
+        or (entry[2].get("explanation_en") or "").strip()
+        or (entry[2].get("explanation_hi") or "").strip()
+    ]
 
-        ans_summary = f"Option ({correct_label})"
-        if ans_text_parts:
-            ans_summary += f" — {' | '.join(ans_text_parts)}"
-
-        story.append(
-            Paragraph(
-                f"<b>Q{idx}.</b> {escape(ans_summary)} <i>{escape(badge)}</i>",
-                styles["question"],
-            )
-        )
-
-        exp_en = (ak.get("explanation_en") or "").strip()
-        exp_hi = (ak.get("explanation_hi") or "").strip()
-        if exp_en:
-            story.append(Paragraph(f"Explanation: {escape(exp_en)}", styles["explanation"]))
-        if exp_hi:
-            story.append(Paragraph(escape(exp_hi), styles["explanation"]))
+    if entries_with_explanations:
+        story.append(Spacer(1, 10))
+        story.append(Paragraph("Explanations", styles["section"]))
+        for q_idx, q, ak, is_verified, correct_label in entries_with_explanations:
+            exp_en = (ak.get("explanation_en") or "").strip()
+            exp_hi = (ak.get("explanation_hi") or "").strip()
+            line_parts = [f"<b>Q{q_idx}. ({escape(correct_label)})</b>"]
+            if exp_en:
+                line_parts.append(_format_chemistry_rich_text(exp_en))
+            if include_details and not exp_en and correct_label != "—":
+                opt_texts = []
+                for opt in q.get("options") or []:
+                    if str(opt.get("label") or "").upper() in [
+                        c.strip().upper() for c in correct_label.split(",")
+                    ]:
+                        if (opt.get("text_en") or "").strip():
+                            opt_texts.append(_format_chemistry_rich_text(opt["text_en"].strip()))
+                if opt_texts:
+                    line_parts.append(" — ".join(opt_texts))
+            story.append(Paragraph(" ".join(line_parts), styles["question"]))
+            if exp_hi:
+                story.append(Paragraph(escape(exp_hi), styles["explanation"]))
 
     doc.build(
         story,

@@ -48,6 +48,20 @@ export async function uploadDocuments(req: Request, res: Response, next: NextFun
 
     const autoStart = req.body?.autoStart === 'true' || req.body?.autoStart === true;
     const languageMode = req.body?.languageMode === 'en+hi' ? 'en+hi' : 'en';
+    const extractionMode = ['pyq_only', 'pyq_and_practice', 'all_mcqs'].includes(
+      req.body?.extractionMode,
+    )
+      ? req.body.extractionMode
+      : 'all_mcqs';
+    const customHeadings =
+      typeof req.body?.customHeadings === 'string'
+        ? req.body.customHeadings
+            .split(',')
+            .map((h: string) => h.trim())
+            .filter(Boolean)
+        : Array.isArray(req.body?.customHeadings)
+          ? req.body.customHeadings
+          : [];
     const forceOcr = req.body?.forceOcr === 'true' || req.body?.forceOcr === true;
     const subjectId = typeof req.body?.subjectId === 'string' && req.body.subjectId ? req.body.subjectId : null;
     const chapterId = typeof req.body?.chapterId === 'string' && req.body.chapterId ? req.body.chapterId : null;
@@ -115,6 +129,8 @@ export async function uploadDocuments(req: Request, res: Response, next: NextFun
               chapterId,
               forceOcr,
               languageMode,
+              extractionMode,
+              customHeadings,
             },
           },
         });
@@ -160,7 +176,64 @@ export async function listDocuments(req: Request, res: Response, next: NextFunct
       },
     });
 
-    return res.json({ documents });
+    const docIds = documents.map((d) => d.id);
+    const groupedCounts =
+      docIds.length > 0
+        ? await prisma.question.groupBy({
+            by: ['documentId', 'verificationStatus'],
+            where: { documentId: { in: docIds } },
+            _count: { _all: true },
+          })
+        : [];
+
+    const statsMap = new Map<
+      string,
+      { verified: number; unverified: number; rejected: number }
+    >();
+    for (const row of groupedCounts) {
+      if (!row.documentId) continue;
+      const entry = statsMap.get(row.documentId) || {
+        verified: 0,
+        unverified: 0,
+        rejected: 0,
+      };
+      if (row.verificationStatus === 'VERIFIED') entry.verified = row._count._all;
+      else if (row.verificationStatus === 'UNVERIFIED') entry.unverified = row._count._all;
+      else if (row.verificationStatus === 'REJECTED') entry.rejected = row._count._all;
+      statsMap.set(row.documentId, entry);
+    }
+
+    const enrichedDocuments = documents.map((doc) => {
+      const total = doc._count.questions;
+      const counts = statsMap.get(doc.id) || {
+        verified: 0,
+        unverified: 0,
+        rejected: 0,
+      };
+      let reviewStatus: 'NO_QUESTIONS' | 'NOT_REVIEWED' | 'PARTIAL' | 'REVIEWED' =
+        'NO_QUESTIONS';
+      if (total > 0) {
+        if (counts.unverified === 0) {
+          reviewStatus = 'REVIEWED';
+        } else if (counts.verified === 0 && counts.rejected === 0) {
+          reviewStatus = 'NOT_REVIEWED';
+        } else {
+          reviewStatus = 'PARTIAL';
+        }
+      }
+      return {
+        ...doc,
+        reviewSummary: {
+          total,
+          verified: counts.verified,
+          unverified: counts.unverified,
+          rejected: counts.rejected,
+          status: reviewStatus,
+        },
+      };
+    });
+
+    return res.json({ documents: enrichedDocuments });
   } catch (err) {
     return next(err);
   }

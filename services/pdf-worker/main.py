@@ -45,6 +45,15 @@ def process_extract_pyq_job(job: Dict[str, Any]):
     language_mode = str(payload.get("languageMode") or "en").lower()
     if language_mode not in ("en", "en+hi"):
         language_mode = "en"
+    extraction_mode = str(payload.get("extractionMode") or "all_mcqs").lower()
+    if extraction_mode not in ("pyq_only", "pyq_and_practice", "all_mcqs"):
+        extraction_mode = "all_mcqs"
+    raw_custom = payload.get("customHeadings") or []
+    custom_headings = (
+        [h.strip() for h in raw_custom.split(",") if h.strip()]
+        if isinstance(raw_custom, str)
+        else [str(h).strip() for h in raw_custom if str(h).strip()]
+    )
 
     if not document_id:
         raise ValueError("EXTRACT_PYQ job is missing documentId")
@@ -105,8 +114,16 @@ def process_extract_pyq_job(job: Dict[str, Any]):
                 )
             )
 
-    update_job_progress(job_id, 65, "Detecting PYQ headings and page continuations")
-    segments = detect_pyq_sections(page_inputs)
+    update_job_progress(
+        job_id,
+        65,
+        f"Detecting question sections ({extraction_mode}) and page continuations",
+    )
+    segments = detect_pyq_sections(
+        page_inputs,
+        extraction_mode=extraction_mode,
+        custom_headings=custom_headings,
+    )
 
     detected_pages_summary: List[Dict[str, Any]] = []
     diagram_by_page: Dict[int, str] = {}
@@ -135,6 +152,8 @@ def process_extract_pyq_job(job: Dict[str, Any]):
             {
                 "pageNumber": seg.page_number,
                 "reason": seg.detection_reason,
+                "category": seg.section_category,
+                "sourceSection": seg.source_section,
                 "matchedHeading": seg.matched_heading,
                 "confidence": seg.confidence,
                 "continuesFromPrevious": seg.has_continuation_from_previous,
@@ -160,6 +179,8 @@ def process_extract_pyq_job(job: Dict[str, Any]):
             {
                 "question_number": q.question_number,
                 "question_type": q.question_type,
+                "question_category": q.question_category,
+                "source_section": q.source_section,
                 "text_en": q.text_en,
                 "text_hi": q.text_hi,
                 "exam_name": q.exam_name,

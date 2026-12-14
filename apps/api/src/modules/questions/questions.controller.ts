@@ -33,6 +33,7 @@ export async function listQuestions(req: Request, res: Response, next: NextFunct
       examName,
       examYear,
       verificationStatus,
+      questionCategory,
       needsReview,
       search,
       sortBy,
@@ -49,6 +50,9 @@ export async function listQuestions(req: Request, res: Response, next: NextFunct
     if (examYear && !Number.isNaN(Number(examYear))) where.examYear = Number(examYear);
     if (verificationStatus && ['UNVERIFIED', 'VERIFIED', 'REJECTED'].includes(verificationStatus)) {
       where.verificationStatus = verificationStatus as 'UNVERIFIED' | 'VERIFIED' | 'REJECTED';
+    }
+    if (questionCategory && ['PYQ', 'PRACTICE'].includes(questionCategory)) {
+      where.questionCategory = questionCategory as 'PYQ' | 'PRACTICE';
     }
     if (needsReview === 'true') where.needsReview = true;
     if (needsReview === 'false') where.needsReview = false;
@@ -154,6 +158,8 @@ export async function updateQuestion(req: Request, res: Response, next: NextFunc
         data: {
           questionNumber: body.questionNumber !== undefined ? body.questionNumber : existing.questionNumber,
           questionType: body.questionType ?? existing.questionType,
+          questionCategory: body.questionCategory ?? existing.questionCategory,
+          sourceSection: body.sourceSection !== undefined ? body.sourceSection : existing.sourceSection,
           textEn: nextTextEn,
           textHi: nextTextHi,
           examName: body.examName !== undefined ? body.examName : existing.examName,
