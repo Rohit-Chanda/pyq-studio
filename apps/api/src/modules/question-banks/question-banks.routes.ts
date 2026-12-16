@@ -10,6 +10,8 @@ import {
   getQuestionBank,
   listQuestionBanks,
   removeQuestionFromBank,
+  reorderQuestionBank,
+  reorderQuestionBankSchema,
   submitForPublication,
   submitPublicationSchema,
   updateQuestionBank,
@@ -30,6 +32,12 @@ questionBanksRouter.post(
   addQuestionsToBank,
 );
 questionBanksRouter.delete('/:id/questions/:questionId', requireAuth, removeQuestionFromBank);
+questionBanksRouter.post(
+  '/:id/reorder',
+  requireAuth,
+  validateBody(reorderQuestionBankSchema),
+  reorderQuestionBank,
+);
 questionBanksRouter.post(
   '/:id/submit-publication',
   requireAuth,

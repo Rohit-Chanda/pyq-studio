@@ -21,6 +21,11 @@ export const submitPublicationSchema = z.object({
   submissionNotes: z.string().trim().max(1000).optional(),
 });
 
+export const reorderQuestionBankSchema = z.object({
+  mode: z.enum(['source', 'custom']).default('source'),
+  orderedItemIds: z.array(z.string().uuid()).optional(),
+});
+
 export async function createQuestionBank(req: Request, res: Response, next: NextFunction) {
   try {
     const { title, description, subjectId, chapterId } = req.body;
@@ -194,7 +199,12 @@ export async function addQuestionsToBank(req: Request, res: Response, next: Next
     let addedCount = 0;
     let skippedDuplicates = 0;
 
-    for (const q of candidateQuestions) {
+    // Preserve exact client-provided questionIds order instead of SQL IN (...) heap order
+    const byId = new Map(candidateQuestions.map((q) => [q.id, q]));
+
+    for (const qId of questionIds) {
+      const q = byId.get(qId);
+      if (!q) continue;
       if (existingQuestionIds.has(q.id)) {
         skippedDuplicates += 1;
         continue;
@@ -300,6 +310,100 @@ export async function deleteQuestionBank(req: Request, res: Response, next: Next
 
     await prisma.questionBank.delete({ where: { id } });
     return res.json({ message: 'Question bank deleted successfully' });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+function parseNumericQNumber(val: string | null | undefined): number {
+  if (!val) return Number.MAX_SAFE_INTEGER;
+  const m = String(val).match(/\d+/);
+  return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER;
+}
+
+export async function reorderQuestionBank(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = String(req.params.id);
+    const { mode = 'source', orderedItemIds } = req.body as {
+      mode?: 'source' | 'custom';
+      orderedItemIds?: string[];
+    };
+
+    const bank = await prisma.questionBank.findUnique({
+      where: { id },
+      include: {
+        items: {
+          orderBy: { orderIndex: 'asc' },
+          include: {
+            question: {
+              select: {
+                id: true,
+                documentId: true,
+                sourcePageNumber: true,
+                questionNumber: true,
+                createdAt: true,
+                document: { select: { createdAt: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!bank) {
+      throw new AppError(404, 'Question bank not found');
+    }
+    if (bank.userId !== req.user!.id && req.user!.role !== 'ADMIN') {
+      throw new AppError(403, 'You do not have permission to reorder this question bank');
+    }
+
+    let sortedItems = [...bank.items];
+    if (mode === 'custom' && orderedItemIds && orderedItemIds.length > 0) {
+      const rankMap = new Map(orderedItemIds.map((itemId, idx) => [itemId, idx]));
+      sortedItems.sort((a, b) => {
+        const ra = rankMap.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const rb = rankMap.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+        return a.orderIndex - b.orderIndex;
+      });
+    } else {
+      sortedItems.sort((a, b) => {
+        const docTimeA = a.question.document?.createdAt
+          ? new Date(a.question.document.createdAt).getTime()
+          : 0;
+        const docTimeB = b.question.document?.createdAt
+          ? new Date(b.question.document.createdAt).getTime()
+          : 0;
+        if (docTimeA !== docTimeB) return docTimeA - docTimeB;
+
+        const docIdA = a.question.documentId || '';
+        const docIdB = b.question.documentId || '';
+        if (docIdA !== docIdB) return docIdA.localeCompare(docIdB);
+
+        const pageA = a.question.sourcePageNumber ?? Number.MAX_SAFE_INTEGER;
+        const pageB = b.question.sourcePageNumber ?? Number.MAX_SAFE_INTEGER;
+        if (pageA !== pageB) return pageA - pageB;
+
+        const numA = parseNumericQNumber(a.question.questionNumber);
+        const numB = parseNumericQNumber(b.question.questionNumber);
+        if (numA !== numB) return numA - numB;
+
+        return (
+          new Date(a.question.createdAt).getTime() - new Date(b.question.createdAt).getTime()
+        );
+      });
+    }
+
+    await prisma.$transaction(
+      sortedItems.map((item, idx) =>
+        prisma.questionBankItem.update({
+          where: { id: item.id },
+          data: { orderIndex: idx },
+        }),
+      ),
+    );
+
+    return res.json({ reorderedCount: sortedItems.length });
   } catch (err) {
     return next(err);
   }

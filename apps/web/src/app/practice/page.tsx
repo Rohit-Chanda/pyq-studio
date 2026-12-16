@@ -12,6 +12,7 @@ import {
 import { useSearchParams } from 'next/navigation';
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../../components/AppShell';
+import { QuestionStemText } from '../../components/QuestionStemText';
 import { useAuth } from '../../hooks/useAuth';
 import { apiFetch } from '../../services/api';
 import type { QuestionBankSummary, SubjectItem } from '../../types';
@@ -357,7 +358,9 @@ function PracticeContent() {
             {activeQuestion.examName && (
               <div className="small fw-semibold text-primary mb-1">[{activeQuestion.examName}]</div>
             )}
-            {activeQuestion.textEn && <div className="fs-6 fw-medium mb-2">{activeQuestion.textEn}</div>}
+            {activeQuestion.textEn && (
+              <QuestionStemText text={activeQuestion.textEn} className="fs-6 fw-medium mb-2" />
+            )}
             {activeQuestion.textHi && (
               <div className="fs-6 devanagari-text text-dark">{activeQuestion.textHi}</div>
             )}

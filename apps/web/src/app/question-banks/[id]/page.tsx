@@ -1,6 +1,9 @@
 'use client';
 
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle,
   CheckSquare,
   Download,
@@ -17,6 +20,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '../../../components/AppShell';
+import { QuestionStemText } from '../../../components/QuestionStemText';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { useAuth } from '../../../hooks/useAuth';
 import { apiFetch, getApiUrl, getStoredToken } from '../../../services/api';
@@ -124,6 +128,47 @@ export default function QuestionBankDetailPage() {
       await loadBank();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to remove question');
+    }
+  };
+
+  const handleSortBySourceOrder = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ reorderedCount: number }>(
+        `/question-banks/${bankId}/reorder`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ mode: 'source' }),
+        },
+      );
+      await loadBank();
+      setNotice(`Sorted ${res.reorderedCount} question(s) into original PDF order.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to sort questions');
+    }
+  };
+
+  const handleMoveItem = async (idx: number, direction: -1 | 1) => {
+    if (!bank) return;
+    const targetIdx = idx + direction;
+    if (targetIdx < 0 || targetIdx >= bank.items.length) return;
+    const nextItems = [...bank.items];
+    const [moved] = nextItems.splice(idx, 1);
+    nextItems.splice(targetIdx, 0, moved);
+
+    setBank({ ...bank, items: nextItems });
+    try {
+      await apiFetch(`/question-banks/${bankId}/reorder`, {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'custom',
+          orderedItemIds: nextItems.map((it) => it.id),
+        }),
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reorder question');
+      await loadBank();
     }
   };
 
@@ -289,7 +334,17 @@ export default function QuestionBankDetailPage() {
                     {bank.chapter ? ` → ${bank.chapter.name}` : ''} · {bank.items.length} question(s)
                   </div>
                 </div>
-                <div className="d-flex gap-2">
+                <div className="d-flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+                    disabled={bank.items.length < 2}
+                    onClick={handleSortBySourceOrder}
+                    title="Sort questions back into original PDF page & question order"
+                  >
+                    <ArrowUpDown size={14} />
+                    <span>Sort by PDF Order</span>
+                  </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
@@ -386,15 +441,35 @@ export default function QuestionBankDetailPage() {
                             )}
                             <StatusBadge status={q.verificationStatus} />
                             {canEdit && !isEditing && (
-                              <button
-                                type="button"
-                                className="btn btn-sm btn-outline-secondary py-0 px-2 d-inline-flex align-items-center gap-1"
-                                onClick={() => startInlineEdit(q)}
-                                title="Edit question & options"
-                              >
-                                <Pencil size={12} />
-                                <span style={{ fontSize: '0.75rem' }}>Edit</span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0 px-1"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveItem(idx, -1)}
+                                  title="Move up"
+                                >
+                                  <ArrowUp size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0 px-1"
+                                  disabled={idx === bank.items.length - 1}
+                                  onClick={() => handleMoveItem(idx, 1)}
+                                  title="Move down"
+                                >
+                                  <ArrowDown size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary py-0 px-2 d-inline-flex align-items-center gap-1"
+                                  onClick={() => startInlineEdit(q)}
+                                  title="Edit question & options"
+                                >
+                                  <Pencil size={12} />
+                                  <span style={{ fontSize: '0.75rem' }}>Edit</span>
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
@@ -643,9 +718,7 @@ export default function QuestionBankDetailPage() {
                         ) : (
                           <>
                             {q.textEn && (
-                              <div className="mb-1" style={{ whiteSpace: 'pre-line' }}>
-                                {q.textEn}
-                              </div>
+                              <QuestionStemText text={q.textEn} className="mb-1" />
                             )}
                             {q.textHi && <div className="mb-2 devanagari-text">{q.textHi}</div>}
 

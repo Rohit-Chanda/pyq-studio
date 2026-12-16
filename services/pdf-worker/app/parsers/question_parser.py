@@ -13,9 +13,19 @@ from app.extractors.pdf_extractor import strip_hindi_text
 DEVANAGARI_CHAR_RE = re.compile(r"[\u0900-\u097F]")
 LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
 
-# Matches question starts like "1.", "1)", "Q.1", "Q1.", "Question 12:", "प्र. 1"
+# Matches question starts like "1. text", "1) text", "Q.1 text", "Q. No. 1", "Question No. 25", "प्र. 1 text"
 QUESTION_START_RE = re.compile(
-    r"^(?:Q(?:uestion)?\.?\s*(\d{1,4})|(\d{1,4})\s*[\.\)]|प्र(?:श्न)?\.?\s*(\d{1,4}))\s+(.+)$",
+    r"^(?:"
+    r"Q(?:uestion|ues)?\.?\s*(?:No\.?\s*)?(\d{1,4})\s*$"
+    r"|Q(?:uestion|ues)?\.?\s*(?:No\.?\s*)?(\d{1,4})\s+(.+)"
+    r"|(\d{1,4})\s*[\.\)]\s+(.+)"
+    r"|प्र(?:श्न)?\.?\s*(\d{1,4})\s+(.+)"
+    r")$",
+    re.IGNORECASE,
+)
+
+PAPER_HEADER_NOISE_RE = re.compile(
+    r"^(?:total\s+questions?\s*:\s*\d+|english\s+questions?\s+only\s*[—\-].*|.+—\s*question\s+paper\s*\(.*\))$",
     re.IGNORECASE,
 )
 
@@ -36,8 +46,10 @@ INLINE_OPTION_SPLIT_RE = re.compile(
 
 EXAM_NAMES_PATTERN = (
     r"NEET|AIPMT|AIIMS|JEE(?:\s*(?:Main|Advanced))?|UPSC(?:\s*CSE)?|"
-    r"SSC(?:\s*(?:CGL|CHSL|MTS|GD|CPO|JE))?|RRB(?:\s*(?:Group[-\s]?D|NTPC|ALP|JE|Technicians?(?:\s*Grade\s*[I1-3]+)?))?|ALP|"
-    r"RRC(?:\s*Group[-\s]?D)?|IBPS|SBI|CBSE|NCERT|GATE|CDS|NDA|"
+    r"SSC(?:\s*(?:CGL|CHSL|MTS|GD|CPO|JE))?|"
+    r"RRB(?:\s*(?:Group[-\s]?D|NTPC|ALP|JE|GD|Grade\s*[-–]?\s*[I1-3]+|Technicians?(?:\s*Grade\s*[I1-3]+)?))?|"
+    r"NTPC(?:\s*(?:CBT\s*[-–]?\s*[12]|UG))?|"
+    r"ALP|RRC(?:\s*Group[-\s]?D)?|IBPS|SBI|CBSE|NCERT|GATE|CDS|NDA|"
     r"BPSC|UPPSC|MPPSC|RAS|CUET|KVPY|JIPMER"
 )
 
@@ -47,7 +59,7 @@ EXAM_TAG_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Unbracketed standalone exam metadata line: "RRB Group-D, 11/12/2025 (Shift-1)"
+# Unbracketed standalone exam metadata line: "RRB Group-D, 11/12/2025 (Shift-1)" or "NTPC CBT – 1, 24 Mar 2026 S1"
 STANDALONE_EXAM_LINE_RE = re.compile(
     rf"^\s*(?:{EXAM_NAMES_PATTERN})\b.*?(?:\b(?:19[89]\d|20[0-3]\d)\b|\d{{1,2}}[-/]\d{{1,2}}[-/]\d{{2,4}}).*$",
     re.IGNORECASE,
@@ -55,7 +67,7 @@ STANDALONE_EXAM_LINE_RE = re.compile(
 
 YEAR_RE = re.compile(r"\b(19[89]\d|20[0-3]\d)\b")
 SHIFT_RE = re.compile(
-    r"\b(Shift\s*[-–:]?\s*(?:\d+|[IVX]+)|(?:1st|2nd|3rd|\d+(?:st|nd|rd|th))\s*shift|Morning|Evening|Afternoon|Paper\s*[-–]?\s*[I12]+)\b",
+    r"\b(Shift\s*[-–:]?\s*(?:\d+|[IVX]+)|(?:1st|2nd|3rd|\d+(?:st|nd|rd|th))\s*shift|S\s*[-–]?\s*[1-4]|Morning|Evening|Afternoon|Paper\s*[-–]?\s*[I12]+)\b",
     re.IGNORECASE,
 )
 DATE_RE = re.compile(
@@ -125,10 +137,13 @@ def _split_bilingual_text(
         if not cleaned:
             return None, None
         raw_lines = [re.sub(r"\s+", " ", ln).strip() for ln in cleaned.splitlines() if ln.strip()]
-        if preserve_statements and any(SUB_STATEMENT_RE.match(ln) for ln in raw_lines):
+        if preserve_statements and (
+            any(SUB_STATEMENT_RE.match(ln) for ln in raw_lines)
+            or any(" | " in ln for ln in raw_lines)
+        ):
             merged: List[str] = []
             for ln in raw_lines:
-                if not merged or SUB_STATEMENT_RE.match(ln):
+                if not merged or SUB_STATEMENT_RE.match(ln) or " | " in ln or " | " in merged[-1]:
                     merged.append(ln)
                 else:
                     merged[-1] = f"{merged[-1]} {ln}"
@@ -225,7 +240,7 @@ def _extract_exam_metadata(
         if STANDALONE_EXAM_LINE_RE.match(ln.strip()):
             clean_ln = re.sub(r"\s+", " ", ln).strip()
             prefix_match = re.match(
-                rf"^((?:{EXAM_NAMES_PATTERN})(?:\s+(?:Group[-\s]?D|NTPC|ALP|JE|Technicians?(?:\s*Grade\s*[I1-3]+)?|CGL|CHSL|MTS|GD|CPO|CSE|Main|Advanced))?)",
+                rf"^((?:{EXAM_NAMES_PATTERN}))",
                 clean_ln,
                 re.IGNORECASE,
             )
@@ -444,7 +459,10 @@ def parse_segments_to_questions(
         filtered_lines = [
             ln
             for ln in raw_lines
-            if ln.strip() and not is_pyq_heading(ln) and not is_practice_heading(ln)
+            if ln.strip()
+            and not is_pyq_heading(ln)
+            and not is_practice_heading(ln)
+            and not PAPER_HEADER_NOISE_RE.match(ln.strip())
         ]
         repaired_lines = _repair_detached_option_labels(filtered_lines)
 
@@ -468,8 +486,8 @@ def parse_segments_to_questions(
 
             q_match = QUESTION_START_RE.match(stripped)
             if q_match:
-                q_num = q_match.group(1) or q_match.group(2) or q_match.group(3)
-                q_body = q_match.group(4).strip()
+                q_num = q_match.group(1) or q_match.group(2) or q_match.group(4) or q_match.group(6)
+                q_body = (q_match.group(3) or q_match.group(5) or q_match.group(7) or "").strip()
 
                 # Detect numbered sub-statements (e.g. "1) C(s) + O2(g)...", "2) Na2SO4...")
                 # inside an active question stem that has not collected any MCQ options yet.
@@ -507,7 +525,7 @@ def parse_segments_to_questions(
                 flush_current()
                 current_q = {
                     "question_number": q_num,
-                    "body_lines": [q_body],
+                    "body_lines": [q_body] if q_body else [],
                     "options": [],
                     "raw_lines": [stripped],
                     "start_page": seg.page_number,

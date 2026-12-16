@@ -96,6 +96,25 @@ export async function listQuestions(req: Request, res: Response, next: NextFunct
       prisma.question.count({ where }),
     ]);
 
+    const parseQNum = (val: string | null | undefined): number => {
+      if (!val) return Number.MAX_SAFE_INTEGER;
+      const m = String(val).match(/\d+/);
+      return m ? Number(m[0]) : Number.MAX_SAFE_INTEGER;
+    };
+
+    if (sortBy === 'sourcePage' && questions.length > 1) {
+      questions.sort((a, b) => {
+        if ((a.documentId || '') !== (b.documentId || '')) {
+          return 0; // preserve document grouping order from Prisma
+        }
+        const pageDiff = (a.sourcePageNumber ?? Number.MAX_SAFE_INTEGER) - (b.sourcePageNumber ?? Number.MAX_SAFE_INTEGER);
+        if (pageDiff !== 0) return pageDiff;
+        const numDiff = parseQNum(a.questionNumber) - parseQNum(b.questionNumber);
+        if (numDiff !== 0) return numDiff;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
+    }
+
     return res.json({ questions, total, limit: take, offset: skip });
   } catch (err) {
     return next(err);
@@ -315,6 +334,80 @@ export async function deleteQuestion(req: Request, res: Response, next: NextFunc
 
     await prisma.question.delete({ where: { id } });
     return res.json({ message: 'Question deleted successfully' });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function bulkUpdateQuestions(req: Request, res: Response, next: NextFunction) {
+  try {
+    const {
+      questionIds,
+      subjectId,
+      chapterId,
+      verificationStatus,
+      onlyUnflagged = false,
+      autoNumber = false,
+    } = req.body as {
+      questionIds: string[];
+      subjectId?: string | null;
+      chapterId?: string | null;
+      verificationStatus?: 'VERIFIED' | 'UNVERIFIED' | 'REJECTED';
+      onlyUnflagged?: boolean;
+      autoNumber?: boolean;
+    };
+
+    const isAdmin = req.user!.role === 'ADMIN';
+    const matching = await prisma.question.findMany({
+      where: {
+        id: { in: questionIds },
+        ...(isAdmin ? {} : { userId: req.user!.id }),
+        ...(onlyUnflagged ? { needsReview: false } : {}),
+      },
+      select: { id: true },
+    });
+
+    const allowedSet = new Set(matching.map((q) => q.id));
+    const orderedTargetIds = questionIds.filter((id) => allowedSet.has(id));
+    if (orderedTargetIds.length === 0) {
+      return res.json({ updatedCount: 0, updatedIds: [] });
+    }
+
+    const updateData: Record<string, unknown> = {};
+    if (subjectId !== undefined) updateData.subjectId = subjectId;
+    if (chapterId !== undefined) updateData.chapterId = chapterId;
+    if (verificationStatus !== undefined) {
+      updateData.verificationStatus = verificationStatus;
+      if (verificationStatus === 'VERIFIED') {
+        updateData.needsReview = false;
+      }
+    }
+
+    let updatedCount = 0;
+    if (Object.keys(updateData).length > 0) {
+      const result = await prisma.question.updateMany({
+        where: { id: { in: orderedTargetIds } },
+        data: updateData,
+      });
+      updatedCount = result.count;
+    }
+
+    if (autoNumber) {
+      await prisma.$transaction(
+        orderedTargetIds.map((qId, idx) =>
+          prisma.question.update({
+            where: { id: qId },
+            data: { questionNumber: String(idx + 1) },
+          }),
+        ),
+      );
+      updatedCount = orderedTargetIds.length;
+    }
+
+    return res.json({
+      updatedCount,
+      updatedIds: orderedTargetIds,
+    });
   } catch (err) {
     return next(err);
   }

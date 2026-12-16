@@ -13,7 +13,7 @@ STANDALONE_LABEL_TOKEN_RE = re.compile(
 )
 BARE_LETTER_LABEL_RE = re.compile(r"^([A-F])$")
 EXAM_HINT_RE = re.compile(
-    r"^(?:RRB|RRC|ALP|SSC|UPSC|NEET|AIPMT|AIIMS|JEE|IBPS|SBI|GATE|CDS|NDA|CBSE|CUET|BPSC|UPPSC|MPPSC|RAS)\b",
+    r"^(?:RRB|RRC|ALP|NTPC|SSC|UPSC|NEET|AIPMT|AIIMS|JEE|IBPS|SBI|GATE|CDS|NDA|CBSE|CUET|BPSC|UPPSC|MPPSC|RAS)\b",
     re.IGNORECASE,
 )
 PROMO_FOOTER_RE = re.compile(
@@ -148,7 +148,99 @@ def _extract_layout_preserving_text(page: pymupdf.Page, language_mode: str = "en
 
     page_width = float(page.rect.width)
     page_height = float(page.rect.height)
+
+    # Detect wide horizontal lookup tables (e.g. Coding-Decoding Number/Symbol + Code grids)
+    # and map page words into table cells with left-overflow tolerance so long row labels
+    # like "Number/Symbol" never get clipped to "mber/Sym | bol".
+    table_bboxes: List[Tuple[float, float, float, float]] = []
+    synthetic_table_lines: List[Dict] = []
+    try:
+        finder = page.find_tables()
+        for tbl in getattr(finder, "tables", []) or []:
+            tbl_rows = getattr(tbl, "rows", []) or []
+            if len(tbl_rows) < 2 or not getattr(tbl, "bbox", None):
+                continue
+            tb = tuple(float(v) for v in tbl.bbox)
+            col_count = max(len(getattr(r, "cells", []) or []) for r in tbl_rows)
+            if col_count < 4:
+                continue
+
+            row_entries: List[List[str]] = []
+            for r_obj in tbl_rows:
+                ry0, ry1 = float(r_obj.bbox[1]), float(r_obj.bbox[3])
+                cells = [c for c in (r_obj.cells or []) if c is not None]
+                if not cells:
+                    continue
+                col_bounds = [(float(c[0]), float(c[2])) for c in cells]
+                col_buckets: List[List[tuple]] = [[] for _ in col_bounds]
+                col0_x1 = col_bounds[0][1]
+
+                for w in words:
+                    wx0, wy0, wx1, wy1, wtxt = float(w[0]), float(w[1]), float(w[2]), float(w[3]), str(w[4]).strip()
+                    if not wtxt:
+                        continue
+                    wym = (wy0 + wy1) / 2.0
+                    if not (ry0 - 3.0 <= wym <= ry1 + 3.0):
+                        continue
+                    if wx1 < tb[0] - 32.0 or wx0 > tb[2] + 15.0:
+                        continue
+                    wxm = (wx0 + wx1) / 2.0
+                    # Left-overflowing row header token (e.g. "Number/Symbol") stays whole in col 0
+                    if wx0 < col0_x1 - 2.0 and (wx0 < col_bounds[0][0] or len(wtxt) >= 4):
+                        col_buckets[0].append(w)
+                    else:
+                        best_ci = min(
+                            range(len(col_bounds)),
+                            key=lambda ci: abs(wxm - (col_bounds[ci][0] + col_bounds[ci][1]) / 2.0),
+                        )
+                        col_buckets[best_ci].append(w)
+
+                row_texts = [
+                    " ".join(str(item[4]).strip() for item in sorted(b, key=lambda x: float(x[0]))).strip()
+                    for b in col_buckets
+                ]
+                if any(row_texts):
+                    row_entries.append(row_texts)
+
+            if len(row_entries) < 2:
+                continue
+
+            table_bboxes.append((tb[0] - 32.0, tb[1] - 3.0, tb[2] + 15.0, tb[3] + 3.0))
+            row_step = (tb[3] - tb[1]) / max(len(row_entries), 1)
+            for r_idx, row_texts in enumerate(row_entries):
+                non_empty_cells = [c for c in row_texts if c]
+                if not non_empty_cells:
+                    continue
+                y0 = tb[1] + r_idx * row_step
+                y1 = y0 + row_step
+                synthetic_table_lines.append(
+                    {
+                        "x0": tb[0],
+                        "y0": y0,
+                        "x1": tb[2],
+                        "y1": y1,
+                        "y_mid": (y0 + y1) / 2.0,
+                        "text": " | ".join(non_empty_cells),
+                    }
+                )
+    except Exception:
+        table_bboxes = []
+        synthetic_table_lines = []
+
+    if table_bboxes:
+        words = [
+            w
+            for w in words
+            if not any(
+                tb[0] <= float(w[2]) and float(w[0]) <= tb[2]
+                and tb[1] <= ((float(w[1]) + float(w[3])) / 2.0) <= tb[3]
+                for tb in table_bboxes
+            )
+        ]
+
     line_objs = _group_words_into_visual_lines(words, page_width)
+    if synthetic_table_lines:
+        line_objs.extend(synthetic_table_lines)
 
     # Drop recurring slide promotional footer bars at the very bottom edge
     line_objs = [
@@ -270,23 +362,24 @@ def _extract_layout_preserving_text(page: pymupdf.Page, language_mode: str = "en
 
         line_objs = rebuilt
 
-    # Defer side-column exam tags (left side overlapping option area vertically) until after options
-    option_y_values = [
-        obj["y_mid"]
+    # Defer side-column exam tags ONLY when options actually sit to their right
+    # in a two-column slide layout (not on stacked single-column multi-question pages).
+    option_objs = [
+        obj
         for obj in line_objs
         if re.match(r"^(?:\([A-Fa-f]\)|[A-Fa-f]\)|[A-F]\.)\s+\S", obj["text"])
     ]
-    min_opt_y = min(option_y_values) - 45.0 if option_y_values else None
-    max_opt_y = max(option_y_values) + 45.0 if option_y_values else None
 
     main_lines: List[Dict] = []
     deferred_exam_lines: List[Dict] = []
 
     for obj in sorted(line_objs, key=lambda o: (o["y_mid"], o["x0"])):
+        has_side_options = any(
+            opt["x0"] > obj["x1"] + 30.0 and abs(opt["y_mid"] - obj["y_mid"]) <= 45.0
+            for opt in option_objs
+        )
         if (
-            min_opt_y is not None
-            and max_opt_y is not None
-            and min_opt_y <= obj["y_mid"] <= max_opt_y
+            has_side_options
             and obj["x1"] < page_width * 0.5
             and EXAM_HINT_RE.match(obj["text"])
         ):

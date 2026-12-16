@@ -1,7 +1,7 @@
 import json
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import psycopg
@@ -222,10 +222,12 @@ def save_extracted_questions(
             )
             protected_hashes = {row["contentHash"] for row in cur.fetchall() if row.get("contentHash")}
 
-            for q in questions:
+            for idx, q in enumerate(questions):
                 if q.get("content_hash") and q["content_hash"] in protected_hashes:
                     continue
                 q_id = str(uuid.uuid4())
+                q_time = now + timedelta(milliseconds=idx * 10)
+                q_num = q.get("question_number") or str(idx + 1)
                 cur.execute(
                     """
                     INSERT INTO "Question" (
@@ -254,7 +256,7 @@ def save_extracted_questions(
                         document_id,
                         subject_id,
                         chapter_id,
-                        q.get("question_number"),
+                        q_num,
                         q.get("question_type", "MCQ_SINGLE"),
                         q.get("question_category", "PYQ"),
                         q.get("source_section"),
@@ -273,8 +275,8 @@ def save_extracted_questions(
                         bool(q.get("needs_review", False)),
                         q.get("extraction_notes"),
                         q.get("content_hash"),
-                        now,
-                        now,
+                        q_time,
+                        q_time,
                     ),
                 )
 
@@ -293,8 +295,8 @@ def save_extracted_questions(
                             opt.get("text_en"),
                             opt.get("text_hi"),
                             opt.get("order_index", 0),
-                            now,
-                            now,
+                            q_time,
+                            q_time,
                         ),
                     )
                 inserted += 1

@@ -49,8 +49,8 @@ ANSWER_OR_INDEX_PAGE_RE = re.compile(
 
 # Exam signals for classifying structural / practice-headed questions as PYQ
 EXAM_TAG_SIGNAL_RE = re.compile(
-    r"\b(?:RRB|RRC|ALP|SSC|UPSC|NEET|AIPMT|AIIMS|JEE|IBPS|SBI|GATE|CDS|NDA|CBSE|CUET|BPSC|UPPSC|MPPSC|RAS|JIPMER)\b"
-    r".{0,40}\b(?:19[89]\d|20[0-3]\d|Shift|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})",
+    r"\b(?:RRB|RRC|ALP|NTPC|SSC|UPSC|NEET|AIPMT|AIIMS|JEE|IBPS|SBI|GATE|CDS|NDA|CBSE|CUET|BPSC|UPPSC|MPPSC|RAS|JIPMER)\b"
+    r".{0,45}\b(?:19[89]\d|20[0-3]\d|Shift|S[1-4]|\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4})",
     re.IGNORECASE,
 )
 
@@ -59,17 +59,17 @@ QUESTION_CUE_RE = re.compile(
     r"(?:\?\s*$|_+|\b(?:which\s+of\s+the\s+following|select\s+the\s+(?:correct|incorrect)|"
     r"identify\s+the|consider\s+the\s+following|choose\s+the|refers\s+to|"
     r"is\s+an\s+example\s+of|find\s+the\s+(?:correct|incorrect)|what\s+(?:is|are|happens)|"
-    r"how\s+(?:does|do|can)|why\s+(?:is|are|does)|in\s+the\s+given)\b)",
+    r"how\s+(?:does|do|can)|why\s+(?:is|are|does)|in\s+the\s+given|in\s+a\s+certain\s+code)\b)",
     re.IGNORECASE | re.MULTILINE,
 )
 
 CONTINUATION_START_REGEX = re.compile(
-    r"^\s*(?:\([a-fA-F1-6]\)|[a-fA-F]\)|[A-F]\.|Q\.?\s*\d+|\d+[\.\)]|\([क-घ]\)|[क-घ]\))",
+    r"^\s*(?:\([a-fA-F1-6]\)|[a-fA-F]\)|[A-F]\.|Q(?:uestion|ues)?\.?\s*(?:No\.?\s*)?\d+|\d+[\.\)]|\([क-घ]\)|[क-घ]\))",
     re.MULTILINE,
 )
 
 QUESTION_MARKER_REGEX = re.compile(
-    r"(?:^|\n)\s*(?:Q\.?\s*\d+|Question\s*\d+|\d{1,3}\s*[\.\)])\s+\S+",
+    r"(?:^|\n)\s*(?:Q(?:uestion|ues)?\.?\s*(?:No\.?\s*)?\d{1,4}|\d{1,3}\s*[\.\)])(?:\s+\S|\s*$)",
     re.IGNORECASE,
 )
 
@@ -244,23 +244,37 @@ def _detect_structural_mcq_page(
     if not (has_exam_tag or has_q_cue):
         return None
 
-    # Check if the first non-empty line is a short slide/chapter banner (not a question or option)
+    # Skip leading title/subtitle/question-count chrome before the first question marker
     first_non_empty_idx = next(i for i, ln in enumerate(lines) if ln.strip())
     first_line = lines[first_non_empty_idx].strip()
     start_idx = first_non_empty_idx
     source_section = "Structural MCQ"
 
-    looks_like_banner = (
-        len(first_line) <= 65
-        and not first_line.endswith(("?", ".", ":", "।"))
-        and not OPTION_MARKER_REGEX.match(" " + first_line)
-        and not QUESTION_MARKER_REGEX.match(first_line)
-        and not EXAM_TAG_SIGNAL_RE.search(first_line)
-        and len(non_empty) >= 4
+    first_q_line_idx = next(
+        (
+            i
+            for i, ln in enumerate(lines)
+            if ln.strip() and QUESTION_MARKER_REGEX.match(ln.strip())
+        ),
+        None,
     )
-    if looks_like_banner:
-        source_section = first_line
-        start_idx = first_non_empty_idx + 1
+    if first_q_line_idx is not None and 0 < first_q_line_idx <= 6:
+        pre_lines = [lines[i].strip() for i in range(first_q_line_idx) if lines[i].strip()]
+        if pre_lines and not any(OPTION_MARKER_REGEX.match(" " + pl) for pl in pre_lines):
+            source_section = pre_lines[0][:65]
+            start_idx = first_q_line_idx
+    else:
+        looks_like_banner = (
+            len(first_line) <= 65
+            and not first_line.endswith(("?", ".", ":", "।"))
+            and not OPTION_MARKER_REGEX.match(" " + first_line)
+            and not QUESTION_MARKER_REGEX.match(first_line)
+            and not EXAM_TAG_SIGNAL_RE.search(first_line)
+            and len(non_empty) >= 4
+        )
+        if looks_like_banner:
+            source_section = first_line
+            start_idx = first_non_empty_idx + 1
 
     section_lines = lines[start_idx:]
     section_text = "\n".join(section_lines).strip()

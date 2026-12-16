@@ -271,6 +271,111 @@ def _build_styles(
     }
 
 
+def _build_question_stem_flowables(
+    q_num_label: str,
+    en_text: str,
+    styles: Dict[str, ParagraphStyle],
+    usable_col_w: float,
+) -> List[Any]:
+    """
+    Build flowables for the English question stem, rendering consecutive pipe-delimited
+    lookup table lines (e.g. Coding-Decoding Number/Symbol + Code grids) as real
+    aligned ReportLab tables rather than plain pipe-separated strings.
+    """
+    lines = en_text.splitlines()
+    blocks: List[tuple[str, List[str]]] = []
+    for ln in lines:
+        is_pipe = " | " in ln
+        kind = "table" if is_pipe else "text"
+        if not blocks or blocks[-1][0] != kind:
+            blocks.append((kind, [ln]))
+        else:
+            blocks[-1][1].append(ln)
+
+    flowables: List[Any] = []
+    used_prefix = False
+
+    for kind, group in blocks:
+        if kind == "table" and len(group) >= 2:
+            rows = [[c.strip() for c in r.split(" | ")] for r in group]
+            # Auto-repair clipped "mber/Sym | bol 3" if present in older extracted data
+            if len(rows[0]) >= 2 and rows[0][0].lower() in ("mber/sym", "number/sym") and rows[0][1].lower().startswith("bol "):
+                rows[0] = ["Number/Symbol", rows[0][1][4:].strip(), *rows[0][2:]]
+
+            col_count = max(len(r) for r in rows)
+            normalized = [(r + [""] * (col_count - len(r)))[:col_count] for r in rows]
+
+            first_col_len = max(len(r[0]) for r in normalized)
+            if first_col_len > 6 and col_count > 3:
+                first_w = min(16.5 * mm if col_count >= 10 else 21 * mm, usable_col_w * 0.26)
+                other_w = (usable_col_w - first_w) / float(col_count - 1)
+                col_widths = [first_w] + [other_w] * (col_count - 1)
+            else:
+                col_widths = [usable_col_w / float(col_count)] * col_count
+
+            cell_font_size = 6.2 if col_count >= 12 else 7.2
+            cell_style = ParagraphStyle(
+                f"PYQStemCell_{col_count}",
+                parent=styles["question"],
+                fontSize=cell_font_size,
+                leading=cell_font_size + 2.0,
+                alignment=1,
+                spaceAfter=0,
+            )
+            hdr_cell_style = ParagraphStyle(
+                f"PYQStemHdrCell_{col_count}",
+                parent=cell_style,
+                fontName=styles["section"].fontName,
+                textColor=NAVY,
+            )
+
+            tbl_data = []
+            for r_i, row in enumerate(normalized):
+                st = hdr_cell_style if r_i == 0 else cell_style
+                formatted_row = []
+                for c_i, c in enumerate(row):
+                    cell_txt = c
+                    if c_i == 0 and "/" in cell_txt and len(cell_txt) > 9:
+                        cell_txt = cell_txt.replace("/", "/\n", 1)
+                    formatted_row.append(
+                        Paragraph(escape(cell_txt).replace("\n", "<br/>"), st)
+                    )
+                tbl_data.append(formatted_row)
+
+            tbl = Table(tbl_data, colWidths=col_widths)
+            tbl.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 1.5),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5),
+                        ("GRID", (0, 0), (-1, -1), 0.45, BORDER_GRAY),
+                    ]
+                )
+            )
+            if not used_prefix:
+                flowables.append(Paragraph(f"<b>{escape(q_num_label)}</b>", styles["question"]))
+                used_prefix = True
+            flowables.append(Spacer(1, 2.5))
+            flowables.append(tbl)
+            flowables.append(Spacer(1, 3))
+        else:
+            joined = "\n".join(group).strip()
+            if not joined:
+                continue
+            html = _format_chemistry_rich_text(joined)
+            if not used_prefix:
+                flowables.append(Paragraph(f"<b>{escape(q_num_label)}</b> {html}", styles["question"]))
+                used_prefix = True
+            else:
+                flowables.append(Paragraph(html, styles["question"]))
+
+    return flowables
+
+
 def generate_question_paper_pdf(
     output_path: Path,
     bank_meta: Dict[str, Any],
@@ -438,9 +543,9 @@ def generate_question_paper_pdf(
         hi_text = (q.get("text_hi") or "").strip()
 
         if en_text:
-            en_html = _format_chemistry_rich_text(en_text)
-            q_block.append(
-                Paragraph(f"<b>{escape(q_num_label)}</b> {en_html}", styles["question"])
+            usable_col_w = col_w - 2.5 * mm
+            q_block.extend(
+                _build_question_stem_flowables(q_num_label, en_text, styles, usable_col_w)
             )
             if hi_text:
                 hi_html = escape(hi_text).replace("\n", "<br/>")

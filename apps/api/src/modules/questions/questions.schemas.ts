@@ -39,3 +39,21 @@ export const verifyQuestionSchema = z.object({
   verificationStatus: z.enum(['VERIFIED', 'UNVERIFIED', 'REJECTED']),
   verifyAnswerKey: z.boolean().optional(),
 });
+
+export const bulkQuestionActionSchema = z
+  .object({
+    questionIds: z.array(z.string().uuid()).min(1).max(250),
+    subjectId: z.string().uuid().nullable().optional(),
+    chapterId: z.string().uuid().nullable().optional(),
+    verificationStatus: z.enum(['VERIFIED', 'UNVERIFIED', 'REJECTED']).optional(),
+    onlyUnflagged: z.boolean().optional(),
+    autoNumber: z.boolean().optional(),
+  })
+  .refine(
+    (d) =>
+      d.subjectId !== undefined ||
+      d.chapterId !== undefined ||
+      d.verificationStatus !== undefined ||
+      d.autoNumber === true,
+    { message: 'Provide at least subject, chapter, verificationStatus, or autoNumber to update.' },
+  );
